@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>多巴胺奖赏桶</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="多巴胺盲盒">
+    <meta name="theme-color" content="#E8F9F2">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <style>
+        /* 核心变量：通过 JS 动态修改来实现背景和主题的平滑过渡 */
+        :root {
+            --app-bg-color: #E8F9F2;
+            --accent-color: #A8E6CF;
+            --surface-color: rgba(255, 255, 255, 0.85);
+            --surface-solid: #FFFFFF;
+            --text-main: #4A4A4A;
+            --text-muted: #9CA3AF;
+            --border-color: rgba(0, 0, 0, 0.05);
+            --danger-color: #FF8B94;
+            --nav-height: 70px;
+            --safe-top: env(safe-area-inset-top, 20px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--app-bg-color);
+            background-image: radial-gradient(circle at 50% 0%, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0) 70%);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh; /* dynamic viewport height for iOS */
+            overflow: hidden;
+            transition: background-color 0.6s ease;
+        }
+
+        /* 顶部标题栏 */
+        .app-header {
+            padding: 20px 20px 10px 20px;
+            text-align: center;
+            font-size: 20px;
+            font-weight: 800;
+            color: var(--text-main);
+            letter-spacing: 1px;
+            padding-top: var(--safe-top);
+        }
+
+        /* 主内容区 */
+        main {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 10px 20px calc(var(--nav-height) + var(--safe-bottom) + 20px) 20px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+        }
+        main.active {
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 轮盘头部区 */
+        .wheel-header {
+            width: 100%;
+            max-width: 340px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            background: var(--surface-color);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+            border: 1px solid rgba(255,255,255,0.5);
+        }
+        .nav-arrow {
+            background: rgba(255,255,255,0.5);
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            font-size: 20px;
+            color: var(--text-main);
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .nav-arrow:active {
+            background: var(--accent-color);
+            color: white;
+            transform: scale(0.9);
+        }
+        #wheel-title {
+            font-size: 17px;
+            font-weight: bold;
+            color: var(--text-main);
+            text-align: center;
+            flex: 1;
+        }
+
+        /* 滑动点点指示器 */
+        .dots-indicator {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 30px;
+        }
+        .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background-color: rgba(0,0,0,0.1);
+            transition: all 0.3s;
+        }
+        .dot.active {
+            background-color: var(--accent-color);
+            transform: scale(1.5);
+            width: 12px;
+            border-radius: 10px;
+        }
+
+        /* 轮盘玻璃态底座 */
+        .wheel-glass-base {
+            position: relative;
+            padding: 20px;
+            background: var(--surface-color);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border-radius: 50%;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.05), inset 0 0 0 2px rgba(255,255,255,0.5);
+            margin-bottom: 40px;
+        }
+
+        /* 轮盘容器 */
+        .wheel-wrapper {
+            position: relative;
+            width: 280px;
+            height: 280px;
+        }
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 16px solid transparent;
+            border-right: 16px solid transparent;
+            border-top: 32px solid var(--accent-color);
+            z-index: 10;
+            filter: drop-shadow(0 6px 6px rgba(0,0,0,0.15));
+            transition: border-top-color 0.6s ease;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 2px solid var(--surface-solid);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+            transition: transform 4s cubic-bezier(0.1, 0.7, 0.1, 1);
+        }
+
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(255,255,255,0.8), 0 0 0 4px var(--accent-color), 0 8px 16px rgba(0,0,0,0.1); }
+            50% { box-shadow: 0 0 0 4px rgba(255,255,255,0.8), 0 0 0 10px var(--accent-color), 0 12px 24px rgba(0,0,0,0.2); }
+            100% { box-shadow: 0 0 0 0 rgba(255,255,255,0.8), 0 0 0 4px var(--accent-color), 0 8px 16px rgba(0,0,0,0.1); }
+        }
+
+        .spin-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 76px;
+            height: 76px;
+            background-color: var(--surface-solid);
+            border: 4px solid transparent;
+            background-clip: padding-box;
+            border-radius: 50%;
+            font-size: 22px;
+            font-weight: 900;
+            color: var(--accent-color);
+            cursor: pointer;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            letter-spacing: 2px;
+            text-indent: 2px;
+            box-shadow: 0 0 0 4px var(--accent-color), 0 10px 20px rgba(0,0,0,0.15);
+            animation: pulse-ring 2s infinite ease-in-out;
+            transition: color 0.6s ease, box-shadow 0.6s ease, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .spin-btn:active {
+            transform: translate(-50%, -50%) scale(0.9);
+            box-shadow: 0 0 0 2px var(--accent-color), 0 5px 10px rgba(0,0,0,0.1);
+            animation: none;
+        }
+
+        /* 底部导航栏 */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: var(--nav-height);
+            background: var(--surface-solid);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.04);
+            padding-bottom: var(--safe-bottom);
+            z-index: 50;
+            border-top-left-radius: 24px;
+            border-top-right-radius: 24px;
+        }
+        .nav-item {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            background: none;
+            border: none;
+            cursor: pointer;
+            height: 100%;
+            transition: color 0.2s;
+            font-size: 12px;
+            font-weight: 600;
+            gap: 4px;
+        }
+        .nav-item .icon {
+            font-size: 24px;
+            transition: transform 0.2s, filter 0.6s;
+            filter: grayscale(100%) opacity(0.6);
+        }
+        .nav-item.active {
+            color: var(--accent-color);
+        }
+        .nav-item.active .icon {
+            transform: translateY(-2px);
+            filter: grayscale(0%) opacity(1);
+        }
+
+        /* 悬浮编辑按钮 */
+        .fab-edit {
+            background-color: var(--surface-solid);
+            color: var(--text-main);
+            border: none;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.08);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.2s;
+        }
+        .fab-edit:active {
+            transform: scale(0.95);
+        }
+
+        /* 记录列表 */
+        .history-list {
+            width: 100%;
+            max-width: 360px;
+        }
+        .history-item {
+            background-color: var(--surface-solid);
+            padding: 16px;
+            border-radius: 16px;
+            margin-bottom: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.03);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border: 1px solid var(--border-color);
+        }
+        .history-info {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .history-time {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        .history-reward {
+            font-size: 16px;
+            font-weight: bold;
+            color: var(--text-main);
+        }
+        .history-wheel {
+            font-size: 12px;
+            background-color: var(--app-bg-color);
+            padding: 6px 10px;
+            border-radius: 8px;
+            color: var(--accent-color);
+            font-weight: bold;
+            transition: all 0.6s ease;
+        }
+        .empty-state {
+            text-align: center;
+            color: var(--text-muted);
+            margin-top: 50px;
+            font-size: 15px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+        }
+        .empty-state span { font-size: 40px; }
+
+        /* 模态框 */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.4);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .modal-overlay.active {
+            display: flex;
+            opacity: 1;
+        }
+        .modal-content {
+            background-color: var(--surface-solid);
+            width: 90%;
+            max-width: 340px;
+            max-height: 80vh;
+            border-radius: 24px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+            transform: scale(0.9);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .modal-overlay.active .modal-content {
+            transform: scale(1);
+        }
+        .modal-title {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        /* 编辑列表 */
+        .edit-list {
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            margin-bottom: 20px;
+            flex: 1;
+            padding-right: 5px;
+        }
+        .edit-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 15px;
+        }
+        .delete-btn {
+            color: var(--danger-color);
+            background: rgba(255, 139, 148, 0.1);
+            border: none;
+            width: 30px; height: 30px;
+            border-radius: 50%;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex; justify-content: center; align-items: center;
+        }
+        .add-input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .add-input-group input {
+            flex: 1;
+            padding: 12px 15px;
+            border: 2px solid var(--border-color);
+            border-radius: 12px;
+            outline: none;
+            font-size: 15px;
+            transition: border-color 0.3s;
+        }
+        .add-input-group input:focus {
+            border-color: var(--accent-color);
+        }
+        .btn-primary {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-primary:active {
+            transform: scale(0.95);
+            opacity: 0.9;
+        }
+        .btn-close {
+            background-color: var(--border-color);
+            color: var(--text-main);
+            border: none;
+            padding: 12px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        /* 抽奖结果弹窗 */
+        .result-text {
+            font-size: 26px;
+            font-weight: 900;
+            color: var(--accent-color);
+            text-align: center;
+            margin: 20px 0 30px 0;
+            line-height: 1.4;
+        }
+
+        /* iOS standalone mode adjustments */
+        @supports (padding-top: env(safe-area-inset-top)) {
+            .app-header {
+                padding-top: calc(var(--safe-top) + 8px);
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-header">
+        🎁 多巴胺盲盒
+    </div>
+
+    <!-- 抽奖页面 -->
+    <main id="view-roulette" class="active">
+        <div class="wheel-header">
+            <button class="nav-arrow" onclick="prevWheel()">&#10094;</button>
+            <div id="wheel-title">🟢 小奖赏桶</div>
+            <button class="nav-arrow" onclick="nextWheel()">&#10095;</button>
+        </div>
+
+        <div class="dots-indicator">
+            <span class="dot active"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+        </div>
+
+        <div class="wheel-glass-base">
+            <div class="wheel-wrapper">
+                <div class="pointer"></div>
+                <canvas id="wheel" width="280" height="280"></canvas>
+                <button class="spin-btn" id="spin-btn" onclick="spinWheel()">GO</button>
+            </div>
+        </div>
+
+        <button class="fab-edit" onclick="openEditModal()">
+            <span style="font-size: 18px;">⚙️</span> 编辑选项
+        </button>
+    </main>
+
+    <!-- 记录页面 -->
+    <main id="view-history">
+        <div class="history-list" id="history-container">
+        </div>
+    </main>
+
+    <!-- 底部导航栏 -->
+    <nav class="bottom-nav">
+        <button class="nav-item active" id="nav-roulette" onclick="switchTab('roulette')">
+            <span class="icon">🎡</span>
+            <span>抽奖</span>
+        </button>
+        <button class="nav-item" id="nav-history" onclick="switchTab('history')">
+            <span class="icon">📝</span>
+            <span>记录</span>
+        </button>
+    </nav>
+
+    <!-- 编辑弹窗 -->
+    <div class="modal-overlay" id="edit-modal">
+        <div class="modal-content">
+            <div class="modal-title">编辑奖赏内容</div>
+            <div class="edit-list" id="edit-list">
+            </div>
+            <div class="add-input-group">
+                <input type="text" id="new-item-input" placeholder="输入新的奖赏内容...">
+                <button class="btn-primary" style="padding: 12px 20px;" onclick="addOption()">添加</button>
+            </div>
+            <button class="btn-close" onclick="closeEditModal()">完成编辑</button>
+        </div>
+    </div>
+
+    <!-- 结果弹窗 -->
+    <div class="modal-overlay" id="result-modal">
+        <div class="modal-content" style="align-items: center;">
+            <div class="modal-title" style="margin-bottom: 5px;">🎉 恭喜获得 🎉</div>
+            <div class="result-text" id="result-text"></div>
+            <button class="btn-primary" style="width: 100%; border-radius: 20px; padding: 15px;" onclick="closeResultModal()">开心收下！</button>
+        </div>
+    </div>
+
+    <script>
+        // ---------------- 核心数据 ----------------
+        const defaultWheels = {
+            small: ["合法摸鱼5分钟", "吃一颗糖果", "看个搞笑短片", "去窗边看远方", "闭目养神3分钟", "吃点小零食", "深呼吸五次", "站起来走两步"],
+            medium: ["看半小时综艺", "吃一份精致甜点", "买个小玩具", "散步放松半小时", "听几首喜欢的歌", "喝杯手冲咖啡", "看会儿喜欢的漫画", "敷个面膜放松一下"],
+            big: ["点一份豪华外卖", "畅玩1小时游戏", "无负罪感睡午觉", "看一集喜欢的剧", "清空一件购物车", "买杯昂贵奶茶", "彻底躺平半天", "看一本闲书"]
+        };
+        const wheelNames = { small: "小奖赏桶", medium: "中奖赏桶", big: "大奖赏桶" };
+
+        const wheelThemes = {
+            small: { key: "small", title: "🟢 小奖赏桶", primary: "#A8E6CF", appBg: "#E8F9F2", bg1: "#FFFFFF", bg2: "#F4FCF9" },
+            medium: { key: "medium", title: "🟡 中奖赏桶", primary: "#FFD3B6", appBg: "#FFF4ED", bg1: "#FFFFFF", bg2: "#FFFBF8" },
+            big: { key: "big", title: "🔴 大奖赏桶", primary: "#FF8B94", appBg: "#FFE1E3", bg1: "#FFFFFF", bg2: "#FFF5F6" }
+        };
+        const wheelKeys = ["small", "medium", "big"];
+
+        // 状态变量
+        let currentWheelIndex = 0;
+        let currentWheelKey = 'small';
+        let wheelsData = {};
+        let historyData = [];
+        let currentRotation = 0;
+        let isSpinning = false;
+
+        // ---------------- 初始化 ----------------
+        function init() {
+            const savedWheels = localStorage.getItem('adhd_wheels_v3');
+            if (savedWheels) {
+                try { wheelsData = JSON.parse(savedWheels); } catch(e) { wheelsData = defaultWheels; }
+            } else {
+                wheelsData = JSON.parse(JSON.stringify(defaultWheels));
+            }
+
+            const savedHistory = localStorage.getItem('adhd_history_v3');
+            if (savedHistory) {
+                try { historyData = JSON.parse(savedHistory); } catch(e) { historyData = []; }
+            }
+
+            updateWheelView();
+            renderHistory();
+
+            // Register service worker for PWA
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('sw.js').catch(() => {});
+            }
+        }
+
+        // ---------------- 页面切换逻辑 ----------------
+        function switchTab(tabName) {
+            document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('main').forEach(main => main.classList.remove('active'));
+
+            if (tabName === 'roulette') {
+                document.getElementById('nav-roulette').classList.add('active');
+                document.getElementById('view-roulette').classList.add('active');
+            } else {
+                document.getElementById('nav-history').classList.add('active');
+                document.getElementById('view-history').classList.add('active');
+                renderHistory();
+            }
+        }
+
+        // ---------------- 滑动与视图更新逻辑 ----------------
+        let touchstartX = 0;
+        let touchendX = 0;
+
+        const swipeArea = document.getElementById('view-roulette');
+        swipeArea.addEventListener('touchstart', e => {
+            touchstartX = e.changedTouches[0].screenX;
+        }, { passive: true });
+
+        swipeArea.addEventListener('touchend', e => {
+            touchendX = e.changedTouches[0].screenX;
+            handleSwipe();
+        }, { passive: true });
+
+        function handleSwipe() {
+            if (isSpinning) return;
+            const threshold = 50;
+            if (touchendX < touchstartX - threshold) nextWheel();
+            if (touchendX > touchstartX + threshold) prevWheel();
+        }
+
+        function nextWheel() {
+            if (isSpinning) return;
+            currentWheelIndex = (currentWheelIndex + 1) % wheelKeys.length;
+            updateWheelView();
+        }
+
+        function prevWheel() {
+            if (isSpinning) return;
+            currentWheelIndex = (currentWheelIndex - 1 + wheelKeys.length) % wheelKeys.length;
+            updateWheelView();
+        }
+
+        function updateWheelView() {
+            currentWheelKey = wheelKeys[currentWheelIndex];
+            const theme = wheelThemes[currentWheelKey];
+
+            document.getElementById('wheel-title').innerText = theme.title;
+            document.documentElement.style.setProperty('--accent-color', theme.primary);
+            document.documentElement.style.setProperty('--app-bg-color', theme.appBg);
+
+            // Update theme-color meta for standalone mode
+            const metaTheme = document.querySelector('meta[name="theme-color"]');
+            if (metaTheme) metaTheme.setAttribute('content', theme.appBg);
+
+            document.querySelectorAll('.dot').forEach((dot, index) => {
+                dot.classList.toggle('active', index === currentWheelIndex);
+            });
+
+            currentRotation = 0;
+            const canvas = document.getElementById('wheel');
+            canvas.style.transition = 'none';
+            canvas.style.transform = 'rotate(0deg)';
+            drawWheel();
+        }
+
+        // ---------------- 转盘渲染逻辑 ----------------
+        function drawWheel() {
+            const canvas = document.getElementById('wheel');
+            const ctx = canvas.getContext('2d');
+            const items = wheelsData[currentWheelKey];
+            const theme = wheelThemes[currentWheelKey];
+            const currentSliceColors = [theme.bg1, theme.bg2];
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = centerX;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (!items || items.length === 0) {
+                ctx.fillStyle = theme.bg2;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = "#A0A0A0";
+                ctx.font = "16px sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("请先添加选项", centerX, centerY);
+                return;
+            }
+
+            const sliceAngle = (2 * Math.PI) / items.length;
+
+            for (let i = 0; i < items.length; i++) {
+                ctx.beginPath();
+                ctx.fillStyle = currentSliceColors[i % currentSliceColors.length];
+                ctx.moveTo(centerX, centerY);
+                const startAngle = -Math.PI / 2 + i * sliceAngle;
+                const endAngle = startAngle + sliceAngle;
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.fill();
+
+                ctx.strokeStyle = "rgba(0,0,0,0.03)";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + sliceAngle / 2);
+
+                ctx.fillStyle = (i % currentSliceColors.length === 0) ? "#5D5D5D" : "#7A7A7A";
+                ctx.font = "bold 13px sans-serif";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+
+                let text = items[i];
+                if(text.length > 8) text = text.substring(0, 7) + '..';
+
+                ctx.fillText(text, radius - 25, 0);
+                ctx.restore();
+            }
+        }
+
+        // ---------------- 抽奖旋转逻辑 ----------------
+        function spinWheel() {
+            const items = wheelsData[currentWheelKey];
+            if (isSpinning || items.length === 0) return;
+
+            isSpinning = true;
+            const spinBtn = document.getElementById('spin-btn');
+            spinBtn.style.opacity = '0.8';
+            spinBtn.style.animation = 'none';
+
+            const canvas = document.getElementById('wheel');
+            canvas.style.transition = 'transform 4s cubic-bezier(0.1, 0.7, 0.1, 1)';
+
+            const extraDegrees = Math.floor(Math.random() * 360) + 360 * 6;
+            currentRotation += extraDegrees;
+
+            canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+            setTimeout(() => {
+                isSpinning = false;
+                spinBtn.style.opacity = '1';
+                spinBtn.style.animation = '';
+
+                const realDeg = currentRotation % 360;
+                const pointerAngle = (360 - realDeg) % 360;
+                const sliceAngle = 360 / items.length;
+                const winningIndex = Math.floor(pointerAngle / sliceAngle);
+
+                const resultText = items[winningIndex];
+
+                document.getElementById('result-text').innerText = resultText;
+                document.getElementById('result-modal').classList.add('active');
+
+                addHistory(resultText);
+
+            }, 4000);
+        }
+
+        // ---------------- 记录模块 ----------------
+        function addHistory(rewardItem) {
+            const now = new Date();
+            const timeStr = `${now.getMonth()+1}月${now.getDate()}日 ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+
+            historyData.unshift({
+                time: timeStr,
+                wheelName: wheelNames[currentWheelKey],
+                reward: rewardItem
+            });
+
+            if(historyData.length > 50) historyData.pop();
+            localStorage.setItem('adhd_history_v3', JSON.stringify(historyData));
+        }
+
+        function renderHistory() {
+            const container = document.getElementById('history-container');
+            container.innerHTML = '';
+
+            if (historyData.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <span>📭</span>
+                        <p>还没有抽奖记录，<br>去完成任务犒劳自己吧！</p>
+                    </div>`;
+                return;
+            }
+
+            historyData.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'history-item';
+                div.innerHTML = `
+                    <div class="history-info">
+                        <span class="history-reward">${item.reward}</span>
+                        <span class="history-time">${item.time}</span>
+                    </div>
+                    <span class="history-wheel">${item.wheelName}</span>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        // ---------------- 编辑模块 ----------------
+        function openEditModal() {
+            if (isSpinning) return;
+            renderEditList();
+            document.getElementById('edit-modal').classList.add('active');
+        }
+
+        function closeEditModal() {
+            document.getElementById('edit-modal').classList.remove('active');
+            drawWheel();
+        }
+
+        function closeResultModal() {
+            document.getElementById('result-modal').classList.remove('active');
+        }
+
+        function renderEditList() {
+            const list = document.getElementById('edit-list');
+            list.innerHTML = '';
+            const items = wheelsData[currentWheelKey];
+
+            items.forEach((item, index) => {
+                const div = document.createElement('div');
+                div.className = 'edit-item';
+                div.innerHTML = `
+                    <span>${item}</span>
+                    <button class="delete-btn" onclick="deleteOption(${index})">×</button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function addOption() {
+            const input = document.getElementById('new-item-input');
+            const val = input.value.trim();
+            if (val) {
+                wheelsData[currentWheelKey].push(val);
+                saveWheelsData();
+                input.value = '';
+                renderEditList();
+            }
+        }
+
+        function deleteOption(index) {
+            if(wheelsData[currentWheelKey].length <= 2) {
+                alert("至少需要保留2个选项哦！");
+                return;
+            }
+            wheelsData[currentWheelKey].splice(index, 1);
+            saveWheelsData();
+            renderEditList();
+        }
+
+        function saveWheelsData() {
+            localStorage.setItem('adhd_wheels_v3', JSON.stringify(wheelsData));
+        }
+
+        // Enter key to add option
+        document.getElementById('new-item-input').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') addOption();
+        });
+
+        // 启动应用
+        window.onload = init;
+    </script>
+</body>
+</html>
